@@ -1,0 +1,205 @@
+{
+  "name": "Slack Channel Auto Answer Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "trigger": [
+          "message"
+        ],
+        "watchWorkspace": false,
+        "channelId": {
+          "mode": "id",
+          "value": "C0AGJAKHTUL"
+        },
+        "downloadFiles": false,
+        "options": {}
+      },
+      "id": "1b70d1c3-f62a-4c11-87aa-4f270530f8d5",
+      "name": "Slack Trigger",
+      "type": "n8n-nodes-base.slackTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "ac6a1136-59b9-4c44-b521-b28f7868d5d4"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "return items\n  .filter(({ json }) => {\n    const text = typeof json.text === 'string' ? json.text.trim() : '';\n    const isHumanMessage = Boolean(json.user) && !json.bot_id && !json.subtype;\n\n    return isHumanMessage && text.length > 0;\n  })\n  .map(({ json }) => ({\n    json: {\n      channelId: json.channel,\n      userId: json.user,\n      messageTs: json.ts,\n      replyThreadTs: json.thread_ts ?? json.ts,\n      message: json.text.trim()\n    }\n  }));"
+      },
+      "id": "749e9476-fc94-479b-95e2-89f6cc4ba44d",
+      "name": "Prepare Slack Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.message }}",
+        "hasOutputParser": false,
+        "needsFallback": false,
+        "options": {
+          "systemMessage": "You are a helpful Slack channel assistant.\nAnswer the user's latest Slack message directly and accurately.\nKeep replies concise but complete, and use plain Slack-friendly markdown.\nIf the message is ambiguous, ask one short clarifying question.\nDo not invent facts, and say when you are uncertain.",
+          "maxIterations": 10,
+          "returnIntermediateSteps": false,
+          "passthroughBinaryImages": true,
+          "enableStreaming": false
+        }
+      },
+      "id": "2812ff22-1171-4d61-bebf-4442c3338599",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        760,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "mode": "id",
+          "value": "gpt-5-mini"
+        },
+        "responsesApiEnabled": true,
+        "options": {}
+      },
+      "id": "4859ddd9-8fb7-4fcb-a56a-365609d622bc",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        760,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combineBy": "combineByPosition",
+        "numberInputs": 2,
+        "options": {}
+      },
+      "id": "3fe9c8ee-4102-473e-b7a4-3d12f2409c31",
+      "name": "Merge Slack Context and AI Reply",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1040,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "select": "channel",
+        "channelId": {
+          "mode": "id",
+          "value": "={{ $json.channelId }}"
+        },
+        "messageType": "text",
+        "text": "={{ '<@' + $json.userId + '> ' + $json.output }}",
+        "otherOptions": {
+          "includeLinkToWorkflow": false,
+          "thread_ts": {
+            "replyValues": [
+              {
+                "thread_ts": "={{ $json.replyThreadTs }}",
+                "reply_broadcast": false
+              }
+            ]
+          },
+          "mrkdwn": true,
+          "link_names": true,
+          "unfurl_links": false,
+          "unfurl_media": false
+        }
+      },
+      "id": "a4aca3c8-833d-4a58-aef0-cdb798bfd41d",
+      "name": "Reply in Slack Thread",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.4,
+      "position": [
+        1320,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Slack Trigger": {
+      "main": [
+        [
+          {
+            "node": "Prepare Slack Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Slack Message": {
+      "main": [
+        [
+          {
+            "node": "Merge Slack Context and AI Reply",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Merge Slack Context and AI Reply",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Slack Context and AI Reply": {
+      "main": [
+        [
+          {
+            "node": "Reply in Slack Thread",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {},
+  "versionId": "72d8f772-760e-492e-9f31-ac76af9cf844",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "pinData": {}
+}
